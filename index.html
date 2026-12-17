@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Spanish in Conversation</title>
+<meta name="theme-color" content="#0d5c63">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ea,#0d1a1c);--card:light-dark(#fff,#15272a);--ink:light-dark(#12282b,#e7efee);--mute:light-dark(#566b6e,#9db1b2);--teal:#0d5c63;--teal2:light-dark(#0d5c63,#5fb3b8);--gold:#f2a900;--line:light-dark(#dcd6ca,#25393c);--ok:light-dark(#1f7a4a,#5cc58d);--bad:light-dark(#b23a2b,#ff8a7a);--soft:light-dark(#e4f0f0,#1d3a3d)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Source Sans 3",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-family:Sora,system-ui,sans-serif;line-height:1.15;margin:0 0 .4em}
+button{font:inherit;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 16px;cursor:pointer;font-weight:600}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button.pri{background:var(--teal);border-color:var(--teal);color:#fff}button.gold{background:var(--gold);border-color:var(--gold);color:#1b1400}
+input,select,textarea{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+a{color:var(--teal2)}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.mute{color:var(--mute)}.small{font-size:14px}
+.big{font-size:clamp(24px,6.5vw,34px);font-weight:700;font-family:Sora,sans-serif;line-height:1.2}
+.bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--teal2)}
+header{background:var(--teal);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 22px}header h1{font-size:clamp(26px,6vw,38px)}header p{margin:0;opacity:.9}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));z-index:5;padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;background:none;font-size:15px;padding:10px 4px;min-height:60px}nav button[aria-current=page]{color:var(--teal2);box-shadow:inset 0 3px 0 var(--gold)}
+#player{position:fixed;inset:0;background:var(--bg);z-index:10;overflow:auto;display:none;padding-bottom:140px}#player.on{display:block}
+.ptop{position:sticky;top:0;background:var(--teal);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 0 10px;z-index:2}.ptop button{background:transparent;color:#fff;border-color:rgba(255,255,255,.5);min-height:40px;padding:6px 12px}
+.timer{font:700 26px Sora,sans-serif}.dots{display:flex;gap:4px;margin-top:8px}.dots i{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.3)}.dots i.on{background:var(--gold)}
+.play{width:84px;height:84px;border-radius:50%;font-size:30px;background:var(--teal);color:#fff;border:0}
+.mic{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + env(safe-area-inset-bottom));width:96px;height:96px;border-radius:50%;background:var(--gold);color:#1b1400;border:0;font-size:15px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:11;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.mic svg{width:34px;height:34px}.mic.on{background:var(--bad);color:#fff;animation:pulse 1.2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(242,169,0,.6)}100%{box-shadow:0 0 0 22px rgba(242,169,0,0)}}
+.lvl{height:6px;border-radius:3px;background:var(--line);margin:8px auto 0;max-width:260px;overflow:hidden}.lvl i{display:block;height:100%;width:0;background:var(--gold);transition:width .08s}
+.words{font:700 clamp(22px,6vw,30px)/1.4 Sora,sans-serif}.words span{border-radius:6px;padding:0 4px;margin:0 1px;cursor:pointer}
+.w-ok{background:light-dark(#d7f0e1,#1c4430)}.w-meh{background:light-dark(#fbeccc,#4a3a12)}.w-bad{background:light-dark(#f7d6d1,#4d211b);text-decoration:underline wavy var(--bad)}
+.scores{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.scores div{background:var(--soft);border-radius:12px;padding:8px;text-align:center}.scores b{display:block;font:700 24px Sora,sans-serif}
+.grades{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.grades button{padding:6px 2px;font-size:15px}.grades button.sel{outline:3px solid var(--gold);outline-offset:1px}
+.g-again{color:var(--bad)}.g-easy{color:var(--ok)}
+canvas{width:100%;height:90px;display:block}
+.chips{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}.chips button{padding:6px 0}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:none;align-items:flex-end;justify-content:center}#modal.on{display:flex}#modal .card{max-width:720px;width:100%;max-height:88vh;overflow:auto;margin:0;border-radius:18px 18px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+.chunk{display:inline-block;background:var(--soft);border-radius:8px;padding:4px 10px;margin:3px}.chunk small{display:block;color:var(--mute);font-size:13px}
+.wins div{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5.5em;gap:8px;align-items:center;margin:6px 0}
+.lib li{padding:10px 0;border-bottom:1px solid var(--line);list-style:none;display:flex;gap:10px;align-items:center}.lib ul{padding:0;margin:0}
+.toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:30;display:none;max-width:90vw}.toast.on{display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<header><div class="wrap"><h1>Spanish in Conversation</h1><p id="sub">Two sessions. One real conversation.</p></div></header>
+<main class="wrap" id="main"><p class="mute">Loading…</p></main>
+<nav id="nav"><button data-v="today">Today</button><button data-v="gaps">Gaps</button><button data-v="progress">Progress</button><button data-v="library">Library</button></nav>
+<div id="player"></div>
+<div id="modal" role="dialog" aria-modal="true"><div class="card" id="mbody"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="analysis.js"></script>
+<script src="app.js"></script>
+</body></html>
