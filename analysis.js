@@ -130,7 +130,9 @@
       out.push(best > 0.55 ? SR / lag : null);
     }
     const v = out.filter(Boolean).sort((a, b) => a - b), med = v[Math.floor(v.length / 2)] || 150;
-    return out.map(h => h ? 12 * Math.log2(h / med) : null);
+    let st = out.map(h => h ? 12 * Math.log2(h / med) : null);
+    st = st.map(v => v == null ? null : (Math.abs(v) > 7 ? v - 12 * Math.round(v / 12) : v)); // fold octave jumps
+    return st.map((v, i) => { if (v == null) return null; const w = st.slice(Math.max(0, i - 3), i + 4).filter(x => x != null).sort((p, q) => p - q); return w[Math.floor(w.length / 2)]; }); // median smooth
   }
 
   function corr(a, b) {
@@ -146,13 +148,28 @@
   const CAL = { c50: 3.6, s: 0.5 };
   const toScore = c => Math.round(100 / (1 + Math.exp((c - CAL.c50) / CAL.s)));
 
-  function prepare(x) { const F = trim(features(x)); return { x, F, M: cmvn(F.mfcc), P: pitch(x, F.start, F.end) }; }
+  // Ratio of the cost against the right sentence to the cost against other sentences.
+  // Cancels out the speaker's voice and the microphone. Calibrated in RCAL.
+  const RCAL = { r50: 0.885, s: 0.045 };
+  const ratioScore = r => Math.round(100 / (1 + Math.exp((r - RCAL.r50) / RCAL.s)));
+
+  // same "telephone band" filter on every signal (300–3400 Hz), so a clean reference and a phone mic sound alike
+  function biquad(x, b0, b1, b2, a1, a2) { const y = new Float32Array(x.length); let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) { const v = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v; } return y; }
+  function coef(type, f) { const w = 2 * Math.PI * f / SR, c = Math.cos(w), al = Math.sin(w) / (2 * Math.SQRT1_2), a0 = 1 + al;
+    return type === 'hp' ? [(1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0] : [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, -2 * c / a0, (1 - al) / a0]; }
+  const HP = coef('hp', 300), LP = coef('lp', 3400);
+  function band(x) { let y = biquad(x, ...HP); y = biquad(y, ...HP); y = biquad(y, ...LP); return biquad(y, ...LP); }
+
+  function prepare(x) { const raw = x; x = band(x); const F = trim(features(x)); return { x, F, M: cmvn(F.mfcc), P: pitch(raw, F.start, F.end) }; }
 
   /* ref, usr: prepared; words: reference words (Spanish line split on spaces) */
-  function compare(ref, usr, words) {
+  function compare(ref, usr, words, imps) {
     if (usr.M.length < 15) return { ok: false, reason: 'too_short' };
     const D = dtw(usr.M, ref.M);
-    const sound = toScore(D.cost);
+    const ic = (imps || []).map(p => dtw(usr.M, p.M).cost), imp = ic.length ? ic.reduce((a, v) => a + v, 0) / ic.length : null;
+    const ratio = imp ? D.cost / imp : null;
+    const sound = ratio != null ? ratioScore(ratio) : toScore(D.cost);
     // melody: reference pitch warped onto the user's timeline
     const a = [], b = [], curve = [];
     for (const [u, r] of D.path) { const pu = usr.P[u], pr = ref.P[r]; curve.push([u, pu, pr]); if (pu != null && pr != null) { a.push(pu); b.push(pr); } }
@@ -167,11 +184,11 @@
     const perWord = bounds.map(([s, e]) => {
       let sum = 0, cnt = 0;
       D.path.forEach(([, r], k) => { if (r >= s && r < e) { sum += D.local[k]; cnt++; } });
-      return cnt ? toScore(sum / cnt) : null;
+      return cnt ? (imp ? ratioScore(sum / cnt / imp) : toScore(sum / cnt)) : null;
     });
-    return { ok: true, sound, melody, rhythm, perWord, cost: D.cost, curve, durUser: n / 100, durRef: m / 100 };
+    return { ok: true, sound, melody, rhythm, perWord, cost: D.cost, ratio, curve, durUser: n / 100, durRef: m / 100 };
   }
 
-  const api = { SR, features, trim, cmvn, dtw, pitch, prepare, compare, CAL, toScore };
+  const api = { SR, features, trim, cmvn, dtw, pitch, prepare, compare, CAL, toScore, RCAL, ratioScore };
   if (typeof module !== 'undefined') module.exports = api; else root.Speech = api;
 })(this);

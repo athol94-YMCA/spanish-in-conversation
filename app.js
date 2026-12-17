@@ -142,11 +142,7 @@ const Mic = { ctx: null, stream: null, node: null, src: null, busy: false, cance
     await this.open(); this.busy = true;
     const ctx = this.ctx, chunks = []; let speech = false, onset = null, lastVoice = 0, floor = 0.004, n = 0, peak = 0;
     const node = ctx.createScriptProcessor(2048, 1, 1); this.src.connect(node); node.connect(ctx.destination);
-    let rec = null, text = null, alts = [], recDone = !SR_API;
-    if (SR_API) { try { rec = new SR_API(); rec.lang = lang; rec.interimResults = false; rec.maxAlternatives = 4; rec.continuous = false;
-      rec.onresult = e => { const r = e.results[0]; alts = Array.from(r).map(a => a.transcript); text = alts[0]; };
-      rec.onspeechstart = () => { if (onset == null) onset = Date.now() - since; };
-      rec.onend = rec.onerror = () => { recDone = true; }; rec.start(); } catch (e) { recDone = true; } }
+    const text = null, alts = [];
     const t0 = Date.now();
     const done = new Promise(res => {
       this.cancel = () => res('cancel');
@@ -163,11 +159,28 @@ const Mic = { ctx: null, stream: null, node: null, src: null, busy: false, cance
       };
     });
     const why = await done; node.onaudioprocess = null; try { this.src.disconnect(node); node.disconnect(); } catch (e) { }
-    if (rec) { try { rec.stop(); } catch (e) { } for (let i = 0; i < 30 && !recDone; i++) await wait(100); }
     this.busy = false; this.cancel = null;
     if (why === 'cancel') return null;
     let len = 0; chunks.forEach(c => len += c.length); const all = new Float32Array(len); let o = 0; chunks.forEach(c => { all.set(c, o); o += c.length; });
     return { pcm: peak > 0.003 ? resample(all, ctx.sampleRate) : null, text, alts, onset, heard: speech || !!text };
+  },
+  /* words only, through Chrome's speech recognition (the phone can't share the mic with the recorder) */
+  listenSR({ lang = 'es-MX', since = Date.now(), maxMs = 9000 } = {}) {
+    this.close(); if (!SR_API) return Promise.resolve(null); this.busy = true;
+    return new Promise(res => {
+      let alts = [], text = null, onset = null, heard = false, fin = false, t;
+      const rec = new SR_API(); rec.lang = lang; rec.interimResults = true; rec.maxAlternatives = 4; rec.continuous = false;
+      const end = why => { if (fin) return; fin = true; clearTimeout(t); this.busy = false; this.cancel = null; try { rec.abort(); } catch (e) { }
+        if (!alts.length && text) alts = [text];
+        res(why === 'cancel' ? null : { pcm: null, text, alts, onset, heard: heard || !!text, err: why }); };
+      rec.onspeechstart = () => { heard = true; if (onset == null) onset = Date.now() - since; };
+      rec.onresult = e => { const r = e.results[e.results.length - 1]; heard = true; if (onset == null) onset = Date.now() - since - 400;
+        if (r.isFinal) { alts = Array.from(r).map(x => x.transcript); text = alts[0]; end('final'); } else text = r[0].transcript; };
+      rec.onerror = e => { if (e.error === 'not-allowed') toast('Microphone blocked. Tap the lock icon by the address bar, then Permissions.', 5000); end(e.error); };
+      rec.onend = () => end('end');
+      t = setTimeout(() => end('max'), maxMs); this.cancel = () => end('cancel');
+      try { rec.start(); } catch (e) { end('start'); }
+    });
   } };
 
 /* ================= scoring ================= */
@@ -189,6 +202,10 @@ function wordScore(target, alts) {
 const STOP = new Set('the a an to of is are i you it that this and or in on at for with my your me do does did be was what how can could would will'.split(' '));
 function meaningScore(en, alts) { const ref = norm(en).filter(w => !STOP.has(w)); if (!ref.length) return 0; let best = 0;
   for (const a of alts || []) { const h = new Set(norm(a)); best = Math.max(best, ref.filter(w => h.has(w) || h.has(w.replace(/s$/, ''))).length / ref.length); } return best; }
+function impostors(id) { // three other lines from the same set, closest in length
+  const me = L[+id - 1]; if (!me) return [];
+  return L.map((r, i) => [i + 1, r]).filter(([i, r]) => i !== +id && r[2] === me[2]).sort((a, b) => Math.abs(a[1][1].length - me[1].length) - Math.abs(b[1][1].length - me[1].length)).slice(0, 3).map(x => String(x[0]));
+}
 function autoGrade(r) {
   if (!r || !r.heard) return { g: 'again', why: "I didn't hear anything." };
   const w = r.words, s = r.cmp && r.cmp.ok ? r.cmp.sound : null, on = r.onset;
@@ -201,11 +218,14 @@ function autoGrade(r) {
   return { g: 'good', why: 'Got it.' };
 }
 async function analyse(id, res, mode) {
-  const it = item(id), out = { heard: res && res.heard, onset: res && res.onset, text: res && res.text, alts: (res && res.alts) || [] };
+  const it = item(id), out = { heard: res && res.heard, onset: res && res.onset, text: res && res.text, alts: (res && res.alts) || [], pcm: res && res.pcm ? true : null };
   if (!res) return out;
   if (mode === 'meaning') { out.meaning = res.alts.length ? meaningScore(it.en, res.alts) : null; return out; }
   if (res.alts.length) { const w = wordScore(it.es, res.alts); out.words = w.score; out.hit = w.hit; out.said = w.said; }
-  if (res.pcm && String(id)[0] !== 'g') { try { const ref = await refPrepared(id); out.cmp = Speech.compare(ref, Speech.prepare(res.pcm), it.es.split(/\s+/)); } catch (e) { console.log(e); } }
+  if (res.pcm && String(id)[0] !== 'g') { try {
+    const ref = await refPrepared(id), others = impostors(id), imps = [];
+    for (const o of others) { try { imps.push(await refPrepared(o)); } catch (e) { } }
+    out.cmp = Speech.compare(ref, Speech.prepare(res.pcm), it.es.split(/\s+/), imps); } catch (e) { console.log(e); } }
   return out;
 }
 
@@ -330,7 +350,8 @@ async function go() {
   if (!P || Mic.busy) return; const b = blk(), id = curId(); if (!id) return;
   stopAudio(); P.listening = true; drawP();
   let res;
-  try { res = await Mic.listen({ lang: b.k === 'mean' ? 'en-US' : 'es-MX', since: P.t0, onLevel: v => { const l = $('lvl'); if (l) l.style.width = Math.round(v * 100) + '%'; } }); }
+  try { res = b.k === 'rep' ? await Mic.listen({ since: P.t0, onLevel: v => { const l = $('lvl'); if (l) l.style.width = Math.round(v * 100) + '%'; } })
+    : await Mic.listenSR({ lang: b.k === 'mean' ? 'en-US' : 'es-MX', since: P.t0 }); }
   catch (e) { P.listening = false; drawP(); toast(e && e.name === 'NotAllowedError' ? 'Microphone blocked. Allow it in Chrome: tap the lock icon by the address, then Permissions.' : 'Could not use the microphone.', 5000); return; }
   if (!P || curId() !== id) return; P.listening = false;
   if (!res) { drawP(); return; }
@@ -352,9 +373,10 @@ function feedback(id, r) {
     if (said === false) return 'w-bad'; if (pw != null && pw < 45) return 'w-bad'; if (pw != null && pw < 65) return 'w-meh'; return said || pw != null ? 'w-ok' : ''; };
   const S = (v, t) => `<div><b>${v == null ? '–' : v}</b><span class="small">${t}</span></div>`;
   return `<div class="words" aria-label="Your words">${words.map((w, i) => `<span class="${cls(i)}" data-w="${esc(w)}">${esc(w)}</span>`).join(' ')}</div>
-   <p class="small mute">${r.said ? 'Heard: “' + esc(r.said) + '”' : r.heard ? "Couldn't make out the words." : "Didn't hear you."} ${r.onset != null ? '· started after ' + (r.onset / 1000).toFixed(1) + ' s' : ''}</p>
-   <div class="scores">${S(r.words != null ? Math.round(r.words * 100) : null, 'words')}${S(cmp && cmp.sound, 'accent')}${S(cmp && cmp.melody, 'melody')}${S(cmp && cmp.rhythm, 'rhythm')}</div>
-   ${cmp ? '<canvas id="pc" aria-label="Your pitch (gold) against the native speaker (teal)"></canvas><p class="small mute">Melody: native speaker in teal, you in gold. Tap a red word to hear it.</p>' : ''}`;
+   <p class="small mute">${r.said ? 'Heard: “' + esc(r.said) + '”' : r.pcm === null && !r.alts?.length ? '' : r.heard ? '' : "Didn't hear you."} ${r.onset != null ? '· started after ' + (r.onset / 1000).toFixed(1) + ' s' : ''}</p>
+   ${r.words != null || cmp ? `<div class="scores">${r.words != null ? S(Math.round(r.words * 100), 'words') : ''}${cmp ? S(cmp.sound, 'accent') : ''}</div>` : ''}
+   ${cmp ? `<p><b>${cmp.sound >= 80 ? 'Sounds native-like.' : cmp.sound >= 60 ? 'Clear, with a little accent.' : cmp.sound >= 40 ? 'Understandable. Copy the native speaker more closely.' : 'Play it again and copy the sounds and rhythm closely.'}</b></p>` : ''}
+   ${cmp ? '<p class="small mute">Words in red or yellow sounded furthest from the native speaker. Tap one to hear it slowly.</p>' : ''}`;
 }
 function drawPitch() { const cv = $('pc'), r = P && P.res; if (!cv || !r || !r.cmp || !r.cmp.ok) return; const w = cv.clientWidth, h = 90; cv.width = w * 2; cv.height = h * 2; const g = cv.getContext('2d'); g.scale(2, 2);
   const pts = r.cmp.curve, n = pts.length; const y = v => h / 2 - v * 3.5;
