@@ -13,7 +13,7 @@ const WIN = [['Early (5–9)', 5, 9], ['Morning (9–12)', 9, 12], ['Midday (12�
 const win = h => { if (h < 5) h += 24; return (WIN.find(w => h >= w[1] && h < w[2]) || WIN[5])[0]; };
 function toast(t, ms = 2600) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), ms); }
 
-let SETS = [], L = [], HELP = {};
+let SETS = [], L = [], HELP = {}, ORD = []; // ORD: sentence ids, most likely to be used first
 let st = { start: null, cap: 0, ladder: 1, links: [], day: null, night: {}, baseline: null, len: 'full', auto: true, hist: [] };
 let cards = {}, gaps = {}, logs = {};
 let view = 'today', P = null, clock = null;
@@ -36,7 +36,7 @@ const setName = n => n ? SETS[n - 1] : 'My gaps';
 const learned = c => c && c.state === 'review' && (c.fast || []).length >= 2;
 function week() { return st.start ? Math.floor(dayDiff(st.start, today()) / 7) + 1 : 1; }
 function capNow() { return st.cap || (week() === 1 ? 6 : week() === 2 ? 5 : 4); }
-function currentSet() { for (let i = 1; i <= L.length; i++) if (!cards[i]) return L[i - 1][2]; return 50; }
+function currentSet() { for (const i of ORD) if (!cards[i]) return L[i - 1][2]; return 50; }
 function setStats(n) { let t = 0, l = 0, a = 0; L.forEach((r, i) => { if (r[2] === n) { t++; const c = cards[i + 1]; if (learned(c)) l++; else if (c) a++; } }); return { t, l, a }; }
 function dueIds() { const d = today(); return Object.entries(cards).filter(([id, c]) => c.state !== 'new' && c.due && c.due <= d && item(id))
   .sort((x, y) => (y[0][0] === 'g') - (x[0][0] === 'g') || (y[1].lapses || 0) - (x[1].lapses || 0) || (x[1].due < y[1].due ? -1 : 1)).map(x => x[0]); }
@@ -56,11 +56,11 @@ function ensureDay() {
   const gate = newGate();
   if (gate.open) {
     Object.values(gaps).filter(g => g.es && !cards[g.id]).sort((a, b) => a.at < b.at ? -1 : 1).forEach(g => { if (ids.length < cap) ids.push(g.id); });
-    for (let i = 1; i <= L.length && ids.length < cap; i++) if (!cards[i] && !ids.includes(String(i))) ids.push(String(i));
+    for (const i of ORD) { if (ids.length >= cap) break; if (!cards[i] && !ids.includes(String(i))) ids.push(String(i)); }
   }
   st.day = { date: d, ids, gate: gate.open ? '' : gate.why }; save(); return ids;
 }
-function addMore(n) { const d = ensureDay(); let a = 0; for (let i = 1; i <= L.length && a < n; i++) if (!cards[i] && !d.includes(String(i))) { d.push(String(i)); a++; } save(); render(); }
+function addMore(n) { const d = ensureDay(); let a = 0; for (const i of ORD) { if (a >= n) break; if (!cards[i] && !d.includes(String(i))) { d.push(String(i)); a++; } } save(); render(); }
 
 /* ================= scheduler (Anki SM-2 with learning steps) ================= */
 const STEPS = [1, 10]; // minutes
@@ -295,9 +295,9 @@ function vProgress() {
 }
 async function drawBaseline() { const b = await IDB.get('baseline').catch(() => null); const el = $('base'); if (!el || !b) return;
   const u = URL.createObjectURL(b.blob); el.innerHTML = `<p class="small mute">Recorded ${esc(b.date)}. Compare it at Day 30.</p><audio controls src="${u}" style="width:100%"></audio>`; }
-function vLibrary() { return `<div class="card"><h2>Library</h2><p class="small mute">All 1,000 sentences with native audio. Tap ▶ to hear one, or add it to today.</p><div class="row"><input id="q" placeholder="Search English or Spanish" style="flex:2"><select id="fs" style="flex:1"><option value="0">All sets</option>${SETS.map((n, i) => `<option value="${i + 1}">${i + 1}. ${esc(n)}</option>`).join('')}</select></div></div><div class="card lib"><ul id="lib"></ul></div>`; }
+function vLibrary() { return `<div class="card"><h2>Library</h2><p class="small mute">All 1,000 sentences with native audio, most useful first. Tap ▶ to hear one, or add it to today.</p><div class="row"><input id="q" placeholder="Search English or Spanish" style="flex:2"><select id="fs" style="flex:1"><option value="0">All sets</option>${SETS.map((n, i) => `<option value="${i + 1}">${i + 1}. ${esc(n)}</option>`).join('')}</select></div></div><div class="card lib"><ul id="lib"></ul></div>`; }
 function libList() { const q = ($('q')?.value || '').toLowerCase(), fs = +($('fs')?.value || 0), out = [];
-  for (let i = 0; i < L.length && out.length < 60; i++) { const r = L[i]; if (fs && r[2] !== fs) continue; if (q && !(r[0].toLowerCase().includes(q) || r[1].toLowerCase().includes(q))) continue; out.push(i + 1); }
+  for (const id of ORD) { if (out.length >= 60) break; const r = L[id - 1]; if (fs && r[2] !== fs) continue; if (q && !(r[0].toLowerCase().includes(q) || r[1].toLowerCase().includes(q))) continue; out.push(id); }
   const day = st.day?.ids || [];
   $('lib').innerHTML = out.map(id => { const r = L[id - 1], c = cards[id]; return `<li><button data-a="say" data-id="${id}" aria-label="Play">▶</button><div style="flex:1"><b>${esc(r[1])}</b><div class="small mute">${esc(r[0])} · set ${r[2]} · ${c ? (learned(c) ? 'learned' : 'in progress') : 'new'}</div></div>${!c && !day.includes(String(id)) ? `<button data-a="addl" data-id="${id}">Add</button>` : ''}</li>`; }).join('') || '<li class="mute">No matches.</li>'; }
 
@@ -519,7 +519,7 @@ window.addEventListener('resize', () => drawPitch());
 
 /* ================= boot ================= */
 load();
-Promise.all([fetch('data.json').then(r => r.json()), fetch('help.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))]).then(([d, h]) => { SETS = d.sets; L = d.s; HELP = h || {}; render(); })
+Promise.all([fetch('data.json').then(r => r.json()), fetch('help.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))]).then(([d, h]) => { SETS = d.sets; L = d.s; ORD = d.order && d.order.length === L.length ? d.order : L.map((_, i) => i + 1); HELP = h || {}; render(); })
   .catch(() => { $('main').innerHTML = '<div class="card"><h2>Could not load the sentences</h2><p>Check your connection and reload.</p></div>'; });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 }
