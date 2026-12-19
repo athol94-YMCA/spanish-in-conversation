@@ -13,7 +13,7 @@ const WIN = [['Early (5–9)', 5, 9], ['Morning (9–12)', 9, 12], ['Midday (12�
 const win = h => { if (h < 5) h += 24; return (WIN.find(w => h >= w[1] && h < w[2]) || WIN[5])[0]; };
 function toast(t, ms = 2600) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), ms); }
 
-let SETS = [], L = [], HELP = {}, ORD = []; // ORD: sentence ids, most likely to be used first
+let SETS = [], L = [], HELP = {}, ORD = [], WORDS = []; const hasMp3 = id => String(id)[0] !== 'g' && +id <= 1000; // lines 1001+ use the phone's Spanish voice // ORD: sentence ids, most likely to be used first
 let st = { start: null, cap: 0, ladder: 1, links: [], day: null, night: {}, baseline: null, len: 'full', auto: true, hist: [] };
 let cards = {}, gaps = {}, logs = {};
 let view = 'today', P = null, clock = null;
@@ -106,7 +106,7 @@ let voices = []; try { const lv = () => voices = speechSynthesis.getVoices(); lv
 function speakTTS(text, lang = 'es', slow) { return new Promise(res => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = lang === 'es' ? 'es-MX' : 'en-US'; const v = voices.find(v => lang === 'es' ? /es[-_](MX|US|419)/i.test(v.lang) : /^en/i.test(v.lang)) || voices.find(v => v.lang.startsWith(lang)); if (v) u.voice = v; u.rate = slow ? 0.7 : 1; u.onend = u.onerror = () => res(); speechSynthesis.speak(u); } catch (e) { res(); } }); }
 function play(id, slow) {
   stopAudio(); id = String(id); const it = item(id); if (!it) return Promise.resolve();
-  if (id[0] === 'g') return speakTTS(it.es, 'es', slow);
+  if (!hasMp3(id)) return speakTTS(it.es, 'es', slow);
   return new Promise(res => { audioEl.src = 'audio/' + String(id).padStart(4, '0') + '.mp3'; audioEl.playbackRate = slow ? 0.7 : 1; try { audioEl.preservesPitch = true; } catch (e) { }
     audioEl.onended = audioEl.onerror = () => res(); audioEl.play().catch(() => res()); });
 }
@@ -222,7 +222,7 @@ async function analyse(id, res, mode) {
   if (!res) return out;
   if (mode === 'meaning') { out.meaning = res.alts.length ? meaningScore(it.en, res.alts) : null; return out; }
   if (res.alts.length) { const w = wordScore(it.es, res.alts); out.words = w.score; out.hit = w.hit; out.said = w.said; }
-  if (res.pcm && String(id)[0] !== 'g') { try {
+  if (res.pcm && hasMp3(id)) { try {
     const ref = await refPrepared(id), others = impostors(id), imps = [];
     for (const o of others) { try { imps.push(await refPrepared(o)); } catch (e) { } }
     out.cmp = Speech.compare(ref, Speech.prepare(res.pcm), it.es.split(/\s+/), imps); } catch (e) { console.log(e); } }
@@ -232,7 +232,7 @@ async function analyse(id, res, mode) {
 /* ================= views ================= */
 function render() {
   document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
-  const m = $('main'); m.innerHTML = view === 'today' ? vToday() : view === 'gaps' ? vGaps() : view === 'progress' ? vProgress() : vLibrary();
+  const m = $('main'); m.innerHTML = view === 'today' ? vToday() : view === 'gaps' ? vGaps() : view === 'progress' ? vProgress() : view === 'words' ? vWords() : vLibrary();
   if (view === 'library') libList(); if (view === 'progress') drawBaseline();
 }
 const nightLines = () => (st.night[addDays(today(), -1)] || []).filter(item);
@@ -287,7 +287,7 @@ function vProgress() {
   <div class="card"><h3>Nerves</h3><p>Last 7 days: <b>${avg('ax0')}</b> before speaking → <b>${avg('ax1')}</b> after (0–10).</p>
    <h3>Speaking ladder</h3><p class="small mute">Tap the highest step you can do now.</p>
    ${LAD.map((t, i) => `<button data-a="lad" data-n="${i + 1}" style="display:block;width:100%;text-align:left;margin:6px 0;${st.ladder === i + 1 ? 'border:2px solid var(--gold)' : ''}">${i + 1}. ${t}${st.ladder === i + 1 ? ' ← you' : ''}</button>`).join('')}</div>
-  <div class="card"><h3>All 50 sets</h3>${SETS.map((n, i) => { const s = setStats(i + 1); return `<div style="margin:8px 0"><div class="small">${i + 1}. ${esc(n)} <span class="mute">${s.l}/${s.t}</span></div><div class="bar"><i style="width:${s.l / s.t * 100}%"></i></div></div>`; }).join('')}</div>
+  <div class="card"><h3>All ${SETS.length} sets</h3>${SETS.map((n, i) => { const s = setStats(i + 1); return `<div style="margin:8px 0"><div class="small">${i + 1}. ${esc(n)} <span class="mute">${s.l}/${s.t}</span></div><div class="bar"><i style="width:${s.l / s.t * 100}%"></i></div></div>`; }).join('')}</div>
   <div class="card"><h3>Settings</h3><label class="small" for="cap">New lines per day</label><select id="cap">${[0, 3, 4, 5, 6, 8].map(n => `<option value="${n}" ${st.cap === n ? 'selected' : ''}>${n || 'Automatic (6, then 5, then 4)'}</option>`).join('')}</select>
    <label class="row" style="margin-top:12px"><input type="checkbox" id="auto" ${st.auto ? 'checked' : ''} style="width:24px;height:24px"> Auto-listen: the mic opens by itself when it's your turn</label>
    <h3 style="margin-top:16px">Backup</h3><p class="small mute">Your progress lives on this phone. Save a backup now and then.</p>
@@ -295,11 +295,76 @@ function vProgress() {
 }
 async function drawBaseline() { const b = await IDB.get('baseline').catch(() => null); const el = $('base'); if (!el || !b) return;
   const u = URL.createObjectURL(b.blob); el.innerHTML = `<p class="small mute">Recorded ${esc(b.date)}. Compare it at Day 30.</p><audio controls src="${u}" style="width:100%"></audio>`; }
-function vLibrary() { return `<div class="card"><h2>Library</h2><p class="small mute">All 1,000 sentences with native audio, most useful first. Tap ▶ to hear one, or add it to today.</p><div class="row"><input id="q" placeholder="Search English or Spanish" style="flex:2"><select id="fs" style="flex:1"><option value="0">All sets</option>${SETS.map((n, i) => `<option value="${i + 1}">${i + 1}. ${esc(n)}</option>`).join('')}</select></div></div><div class="card lib"><ul id="lib"></ul></div>`; }
+function vLibrary() { return `<div class="card"><h2>Library</h2><p class="small mute">All ${L.length} sentences, easiest and most common first. Lines 1,001+ use your phone's Spanish voice. Tap ▶ to hear one, or add it to today.</p><div class="row"><input id="q" placeholder="Search English or Spanish" style="flex:2"><select id="fs" style="flex:1"><option value="0">All sets</option>${SETS.map((n, i) => `<option value="${i + 1}">${i + 1}. ${esc(n)}</option>`).join('')}</select></div></div><div class="card lib"><ul id="lib"></ul></div>`; }
 function libList() { const q = ($('q')?.value || '').toLowerCase(), fs = +($('fs')?.value || 0), out = [];
   for (const id of ORD) { if (out.length >= 60) break; const r = L[id - 1]; if (fs && r[2] !== fs) continue; if (q && !(r[0].toLowerCase().includes(q) || r[1].toLowerCase().includes(q))) continue; out.push(id); }
   const day = st.day?.ids || [];
   $('lib').innerHTML = out.map(id => { const r = L[id - 1], c = cards[id]; return `<li><button data-a="say" data-id="${id}" aria-label="Play">▶</button><div style="flex:1"><b>${esc(r[1])}</b><div class="small mute">${esc(r[0])} · set ${r[2]} · ${c ? (learned(c) ? 'learned' : 'in progress') : 'new'}</div></div>${!c && !day.includes(String(id)) ? `<button data-a="addl" data-id="${id}">Add</button>` : ''}</li>`; }).join('') || '<li class="mute">No matches.</li>'; }
+
+
+/* ================= top 200 words (Leitner spaced repetition) ================= */
+// st.wl[i] = { b: box 1-5, due: date }. Box intervals in days. Box 4+ counts as known.
+const WBOX = [0, 1, 3, 7, 16, 35];
+const wlearn = () => (st.wl = st.wl || {});
+const wKnown = () => Object.values(wlearn()).filter(x => x.b >= 4).length;
+const wDue = () => Object.entries(wlearn()).filter(([, x]) => x.due <= today()).map(([i]) => +i);
+const wNext = n => { const o = []; for (let i = 0; i < WORDS.length && o.length < n; i++) if (!wlearn()[i]) o.push(i); return o; };
+const wSay = (t, slow) => speakTTS(t.replace(/ \/ /g, ', '), 'es', slow);
+let WD = null; // drill state
+function vWords() {
+  const wl = wlearn(), seen = Object.keys(wl).length, due = wDue().length, known = wKnown(), nxt = wNext(10);
+  const dot = i => { const x = wl[i]; return !x ? 'var(--line)' : x.b >= 4 ? 'var(--ok)' : x.due <= today() ? 'var(--gold)' : 'var(--teal2)'; };
+  return `<div class="card"><h2>Top 200 words</h2><p class="mute">These words make up roughly half of everyday Spanish. Learn 10 at a time: hear each one, then try to say it from the English before you look. Missed words come back in the same session; known words come back on a growing schedule (1, 3, 7, 16, then 35 days).</p>
+   <div class="bar"><i style="width:${known / 2}%"></i></div><p class="small mute">${known} of 200 known · ${seen - known} learning · ${due} due for review</p>
+   <div class="row"><button class="pri" data-w="review" ${due ? '' : 'disabled'} style="flex:1">Review ${due} due</button><button class="gold" data-w="learn" ${nxt.length ? '' : 'disabled'} style="flex:1">Learn ${nxt.length} new words</button></div>
+   <div class="row" style="margin-top:10px"><button data-w="quiz" ${seen >= 4 ? '' : 'disabled'}>Quick quiz: hear it, pick the meaning</button></div>
+   <p class="small mute" style="margin-bottom:0">Best rhythm: reviews first, then 10 new words, most days. Skip new words on days the review pile is over 30.</p></div>
+  <div class="card lib"><h3>All 200, most common first</h3><p class="small mute">Grey = not started · teal = learning · gold = due · green = known</p><ul>${WORDS.map((w, i) => `<li><span style="width:12px;height:12px;border-radius:50%;background:${dot(i)};flex:none"></span><span class="small mute" style="width:2.2em">${i + 1}</span><div style="flex:1"><b>${esc(w[0])}</b> <span class="small mute">${esc(w[1])}</span></div><button data-w="hear" data-i="${i}" aria-label="Play">▶</button></li>`).join('')}</ul></div>`;
+}
+function wStart(kind) {
+  let q;
+  if (kind === 'learn') q = wNext(10).flatMap(i => [{ i, t: 'intro' }]).concat(shuffle(wNext(10)).map(i => ({ i, t: 'recall' })));
+  else if (kind === 'review') q = shuffle(wDue()).slice(0, 40).map(i => ({ i, t: 'recall' }));
+  else q = shuffle(Object.keys(wlearn()).map(Number)).slice(0, 10).map(i => ({ i, t: 'pick' }));
+  if (!q.length) return; WD = { kind, q, k: 0, ok: 0, miss: 0, rev: false, picked: null, opts: null };
+  $('modal').classList.add('on'); $('modal').dataset.id = ''; wDraw(true);
+}
+function wDraw(auto) {
+  const c = WD.q[WD.k]; if (!c) return wDone(); const w = WORDS[c.i], n = `${WD.k + 1} / ${WD.q.length}`;
+  const ex = `<div class="row" style="margin-top:6px"><button data-w="hear-ex" data-i="${c.i}" aria-label="Play example">▶</button><div style="flex:1"><b>${esc(w[2])}</b><div class="small mute">${esc(w[3])}</div></div></div>`;
+  const nat = w[4] && item(w[4]) ? `<div class="row" style="margin-top:6px"><button data-a="say" data-id="${w[4]}" aria-label="Play native line">▶</button><div style="flex:1"><span class="small mute">In your sentences (native voice):</span><br><b>${esc(item(w[4]).es)}</b><div class="small mute">${esc(item(w[4]).en)}</div></div></div>` : '';
+  let body;
+  if (c.t === 'intro') body = `<p class="small mute">New word · ${n}</p><p class="big" style="color:var(--teal2);margin:4px 0">${esc(w[0])}</p><p style="margin:0 0 8px">${esc(w[1])}</p>
+     <div class="row"><button data-w="hear" data-i="${c.i}">▶ Hear it</button><button data-w="slow" data-i="${c.i}">▶ Slow</button></div>${ex}${nat}
+     <p class="small mute">Say it out loud twice. Then picture yourself using the example.</p><button class="pri" data-w="next" style="width:100%">Next</button>`;
+  else if (c.t === 'recall') body = `<p class="small mute">${WD.kind === 'learn' ? 'Now from memory' : 'Review'} · ${n}</p><p class="big" style="margin:4px 0">${esc(w[1])}</p>
+     ${WD.rev ? `<p class="big" style="color:var(--teal2);margin:4px 0">${esc(w[0])}</p><div class="row"><button data-w="hear" data-i="${c.i}">▶ Hear it</button></div>${ex}${nat}
+       <div class="row" style="margin-top:12px"><button data-w="miss" class="g-again" style="flex:1">Missed it</button><button data-w="got" class="pri" style="flex:1">Got it</button></div>`
+     : `<p class="mute">Say the Spanish out loud before you look.</p><button class="gold" data-w="show" style="width:100%">Show me</button>`}`;
+  else { if (!WD.opts) WD.opts = shuffle([c.i, ...shuffle(WORDS.map((_, j) => j).filter(j => j !== c.i)).slice(0, 3)]);
+    body = `<p class="small mute">Quick quiz · ${n}</p><p class="big" style="color:var(--teal2);margin:4px 0">${esc(w[0])}</p><button data-w="hear" data-i="${c.i}">▶ Hear it</button>
+     <div style="display:grid;gap:8px;margin-top:12px">${WD.opts.map(j => `<button data-w="pick" data-i="${j}" style="text-align:left;${WD.picked == null ? '' : j === c.i ? 'border:2px solid var(--ok)' : j === WD.picked ? 'border:2px solid var(--bad)' : ''}" ${WD.picked == null ? '' : 'disabled'}>${esc(WORDS[j][1])}</button>`).join('')}</div>
+     ${WD.picked != null ? `${ex}<button class="pri" data-w="next" style="width:100%;margin-top:10px">Next</button>` : ''}`; }
+  $('mbody').innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">Top 200 words</h3><button data-w="close">Close</button></div>${body}`;
+  if (auto && (c.t !== 'recall' || WD.rev)) wSay(w[0]);
+}
+function wGrade(ok) { const c = WD.q[WD.k], wl = wlearn(), x = wl[c.i] || { b: 0, due: today() };
+  if (ok) { if (!x.missedToday || x.missedToday !== today()) x.b = Math.min(5, x.b + 1); x.due = addDays(today(), WBOX[Math.max(1, x.b)]); WD.ok++; }
+  else { x.b = 1; x.missedToday = today(); x.due = today(); WD.miss++; WD.q.splice(Math.min(WD.k + 4, WD.q.length), 0, { i: c.i, t: 'recall' }); }
+  wl[c.i] = x; save(); wAdv(); }
+function wAdv() { WD.k++; WD.rev = false; WD.picked = null; WD.opts = null; wDraw(true); }
+function wDone() { $('mbody').innerHTML = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">Done</h3><button data-w="close">Close</button></div>
+  <p class="big">${WD.ok} right${WD.miss ? ` · ${WD.miss} to practice` : ''}</p><p class="mute">${WD.kind === 'learn' ? "These come back tomorrow. Try to use one of them out loud today." : 'Nice. Missed words come back tomorrow.'}</p><button class="pri" data-w="close" style="width:100%">Back to words</button>`; }
+function wClick(t) { const a = t.dataset.w, i = +t.dataset.i;
+  if (a === 'learn' || a === 'review' || a === 'quiz') wStart(a);
+  if (a === 'hear') wSay(WORDS[i][0]); if (a === 'slow') wSay(WORDS[i][0], true); if (a === 'hear-ex') wSay(WORDS[i][2]);
+  if (!WD && a !== 'close') return;
+  if (a === 'close') { stopAudio(); WD = null; $('modal').classList.remove('on'); if (view === 'words') render(); }
+  if (a === 'next') { const c = WD.q[WD.k]; if (c.t === 'intro') { const wl = wlearn(); if (!wl[c.i]) { wl[c.i] = { b: 0, due: today() }; save(); } } wAdv(); }
+  if (a === 'show') { WD.rev = true; wDraw(true); }
+  if (a === 'got') wGrade(true); if (a === 'miss') wGrade(false);
+  if (a === 'pick' && WD.picked == null) { const c = WD.q[WD.k]; WD.picked = i; if (i === c.i) WD.ok++; else { WD.miss++; const x = wlearn()[c.i]; if (x) { x.b = 1; x.due = today(); save(); } } wDraw(false); wSay(WORDS[c.i][0]); }
+}
 
 /* ================= session player ================= */
 function blocks(evening, short) { const f = short ? .5 : 1; return [
@@ -460,7 +525,7 @@ function openHelp(id) { const it = item(id); if (!it) return; id = String(id); s
    : `<h3>Chunks</h3>${auto.map(a => `<span class="chunk">${esc(a)}</span>`).join('')}<p class="small mute">Detailed help (word by word, memory hook) is added set by set.</p>`}`;
   $('modal').classList.add('on'); $('modal').dataset.id = id; }
 async function buildUp(id) { const it = item(id), w = it.es.split(/\s+/), steps = []; for (let n = Math.min(2, w.length); n < w.length; n += 2) steps.push(w.slice(-n).join(' ')); steps.push(it.es);
-  for (const s of steps) { if (!$('modal').classList.contains('on')) return; if (s === it.es && String(id)[0] !== 'g') await play(id, true); else await speakTTS(s, 'es', true); await wait(Math.max(1500, s.split(' ').length * 700)); } }
+  for (const s of steps) { if (!$('modal').classList.contains('on')) return; if (s === it.es) await play(id, true); else await speakTTS(s, 'es', true); await wait(Math.max(1500, s.split(' ').length * 700)); } }
 
 /* ================= walk track ================= */
 let walking = false, lock = null;
@@ -476,6 +541,7 @@ function stopWalk() { walking = false; stopAudio(); try { lock && lock.release()
 document.addEventListener('click', e => {
   const sp = e.target.closest('.words span'); if (sp && P) { speakTTS(sp.dataset.w, 'es', true); return; }
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.w) { wClick(t); return; }
   if (t.closest('#nav')) { view = t.dataset.v; render(); scrollTo(0, 0); return; }
   const a = t.dataset.a, p = t.dataset.p, m = t.dataset.m, id = t.dataset.id;
   if (a === 'start') start(t.dataset.k); if (a === 'night') start('night');
@@ -514,12 +580,12 @@ document.addEventListener('submit', e => { if (e.target.id === 'gapf') { e.preve
 document.addEventListener('input', e => { if (e.target.id === 'q') libList(); if (P && e.target.id === 'rec') P.ctx.rec = e.target.checked; });
 document.addEventListener('change', e => { const t = e.target; if (t.id === 'fs') libList(); if (t.id === 'cap') { st.cap = +t.value; save(); } if (t.id === 'auto') { st.auto = t.checked; save(); }
   if (t.id === 'imp' && t.files[0]) { t.files[0].text().then(s => { const o = JSON.parse(s); if (!o.st || !o.cards) throw 0; st = Object.assign(st, o.st); cards = o.cards; gaps = o.gaps || {}; logs = o.logs || {}; save(); toast('Backup restored.'); render(); }).catch(() => toast('That file is not a backup from this app.')); } });
-$('modal').addEventListener('click', e => { if (e.target.id === 'modal') { if (walking) stopWalk(); stopAudio(); $('modal').classList.remove('on'); } });
+$('modal').addEventListener('click', e => { if (e.target.id === 'modal') { if (walking) stopWalk(); if (WD) { WD = null; if (view === 'words') render(); } stopAudio(); $('modal').classList.remove('on'); } });
 window.addEventListener('resize', () => drawPitch());
 
 /* ================= boot ================= */
 load();
-Promise.all([fetch('data.json').then(r => r.json()), fetch('help.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))]).then(([d, h]) => { SETS = d.sets; L = d.s; ORD = d.order && d.order.length === L.length ? d.order : L.map((_, i) => i + 1); HELP = h || {}; render(); })
+Promise.all([fetch('data.json').then(r => r.json()), fetch('help.json').then(r => r.ok ? r.json() : {}).catch(() => ({})), fetch('words.json').then(r => r.ok ? r.json() : []).catch(() => [])]).then(([d, h, w]) => { SETS = d.sets; L = d.s; ORD = d.order && d.order.length === L.length ? d.order : L.map((_, i) => i + 1); HELP = h || {}; WORDS = w || []; render(); })
   .catch(() => { $('main').innerHTML = '<div class="card"><h2>Could not load the sentences</h2><p>Check your connection and reload.</p></div>'; });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 }
