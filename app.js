@@ -60,6 +60,23 @@ function ensureDay() {
   }
   st.day = { date: d, ids, gate: gate.open ? '' : gate.why }; save(); return ids;
 }
+/* Start the sentences over from the easiest. Keeps words, gaps, session history and recordings; a copy of the old progress allows undo. */
+const UNDO = LS + '-before-restart';
+let askRestart = false;
+function restartLines() {
+  try { localStorage.setItem(UNDO, JSON.stringify({ at: today(), cards, day: st.day, hist: st.hist, start: st.start, night: st.night })); }
+  catch (e) { toast('Could not save an undo copy, so nothing was changed.'); return; }
+  cards = Object.fromEntries(Object.entries(cards).filter(([id]) => id[0] === 'g'));
+  st.day = null; st.hist = []; st.start = null; st.night = {};
+  P = null; saveCur(); askRestart = false; view = 'today'; save(); render(); toast('Starting over with the easiest sentences.');
+}
+function undoRestart() {
+  let o = null; try { o = JSON.parse(localStorage.getItem(UNDO) || 'null'); } catch (e) { }
+  if (!o || !o.cards) return;
+  cards = o.cards; st.day = o.day; st.hist = o.hist || []; st.start = o.start; st.night = o.night || {};
+  P = null; saveCur(); save(); try { localStorage.removeItem(UNDO); } catch (e) { } render(); toast('Your earlier progress is back.');
+}
+const hasUndo = () => { try { return !!localStorage.getItem(UNDO); } catch (e) { return false; } };
 function addMore(n) { const d = ensureDay(); let a = 0; for (const i of ORD) { if (a >= n) break; if (!cards[i] && !d.includes(String(i))) { d.push(String(i)); a++; } } save(); render(); }
 
 /* ================= scheduler (Anki SM-2 with learning steps) ================= */
@@ -290,6 +307,8 @@ function vProgress() {
   <div class="card"><h3>All ${SETS.length} sets</h3>${SETS.map((n, i) => { const s = setStats(i + 1); return `<div style="margin:8px 0"><div class="small">${i + 1}. ${esc(n)} <span class="mute">${s.l}/${s.t}</span></div><div class="bar"><i style="width:${s.l / s.t * 100}%"></i></div></div>`; }).join('')}</div>
   <div class="card"><h3>Settings</h3><label class="small" for="cap">New lines per day</label><select id="cap">${[0, 3, 4, 5, 6, 8].map(n => `<option value="${n}" ${st.cap === n ? 'selected' : ''}>${n || 'Automatic (6, then 5, then 4)'}</option>`).join('')}</select>
    <label class="row" style="margin-top:12px"><input type="checkbox" id="auto" ${st.auto ? 'checked' : ''} style="width:24px;height:24px"> Auto-listen: the mic opens by itself when it's your turn</label>
+   <h3 style="margin-top:16px">Start sentences over</h3><p class="small mute">Clears your sentence progress and begins again with the easiest, most common ones. Your words, gaps and session history stay.</p>
+   ${askRestart ? '<div class="row"><button class="gold" data-a="restart-yes">Yes, start over</button><button data-a="restart-no">Cancel</button></div>' : `<div class="row"><button data-a="restart">Start over</button>${hasUndo() ? '<button data-a="restart-undo">Undo last start over</button>' : ''}</div>`}
    <h3 style="margin-top:16px">Backup</h3><p class="small mute">Your progress lives on this phone. Save a backup now and then.</p>
    <div class="row"><button data-a="export">Save backup file</button><label class="small" for="imp" style="display:inline-flex;align-items:center;gap:8px"><span>Restore:</span><input type="file" id="imp" accept="application/json" style="width:auto"></label></div></div>`;
 }
@@ -546,6 +565,8 @@ document.addEventListener('click', e => {
   const a = t.dataset.a, p = t.dataset.p, m = t.dataset.m, id = t.dataset.id;
   if (a === 'start') start(t.dataset.k); if (a === 'night') start('night');
   if (a === 'resume') { P = loadCur(); $('player').classList.add('on'); P.bStart = Date.now(); reset(); drawP(); }
+  if (a === 'restart') { askRestart = true; render(); } if (a === 'restart-no') { askRestart = false; render(); }
+  if (a === 'restart-yes') restartLines(); if (a === 'restart-undo') undoRestart();
   if (a === 'discard') { P = null; saveCur(); render(); }
   if (a === 'len') { st.len = st.len === 'short' ? 'full' : 'short'; save(); render(); }
   if (a === 'say') play(id); if (a === 'help') openHelp(id); if (a === 'more') addMore(3); if (a === 'walk') walk();
