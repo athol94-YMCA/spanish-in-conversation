@@ -13,7 +13,7 @@ const WIN = [['Early (5–9)', 5, 9], ['Morning (9–12)', 9, 12], ['Midday (12�
 const win = h => { if (h < 5) h += 24; return (WIN.find(w => h >= w[1] && h < w[2]) || WIN[5])[0]; };
 function toast(t, ms = 2600) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), ms); }
 
-let SETS = [], L = [], HELP = {}, ORD = [], WORDS = [], LINK = {}; const hasMp3 = id => String(id)[0] !== 'g' && +id <= 1000; // lines 1001+ use the phone's Spanish voice // ORD: sentence ids, most likely to be used first
+let SETS = [], L = [], HELP = {}, ORD = [], WORDS = [], LINK = {}; const hasMp3 = id => String(id)[0] !== 'g' && +id <= 1097; // 1-1000 es-MX voice, 1001-1097 ElevenLabs "Carlos" // ORD: sentence ids, most likely to be used first
 let st = { start: null, cap: 0, ladder: 1, links: [], day: null, night: {}, baseline: null, len: 'full', auto: true, hist: [] };
 let cards = {}, gaps = {}, logs = {};
 let view = 'today', P = null, clock = null;
@@ -334,7 +334,7 @@ function vProgress() {
 }
 async function drawBaseline() { const b = await IDB.get('baseline').catch(() => null); const el = $('base'); if (!el || !b) return;
   const u = URL.createObjectURL(b.blob); el.innerHTML = `<p class="small mute">Recorded ${esc(b.date)}. Compare it at Day 30.</p><audio controls src="${u}" style="width:100%"></audio>`; }
-function vLibrary() { return `<div class="card"><h2>Library</h2><p class="small mute">All ${L.length} sentences, easiest and most common first. Lines 1,001+ use your phone's Spanish voice. Tap ▶ to hear one, or add it to today.</p><div class="row"><input id="q" placeholder="Search English or Spanish" style="flex:2"><select id="fs" style="flex:1"><option value="0">All sets</option>${SETS.map((n, i) => `<option value="${i + 1}">${i + 1}. ${esc(n)}</option>`).join('')}</select></div></div><div class="card lib"><ul id="lib"></ul></div>`; }
+function vLibrary() { return `<div class="card"><h2>Library</h2><p class="small mute">All ${L.length} sentences, easiest and most common first. Tap ▶ to hear one, or add it to today.</p><div class="row"><input id="q" placeholder="Search English or Spanish" style="flex:2"><select id="fs" style="flex:1"><option value="0">All sets</option>${SETS.map((n, i) => `<option value="${i + 1}">${i + 1}. ${esc(n)}</option>`).join('')}</select></div></div><div class="card lib"><ul id="lib"></ul></div>`; }
 function libList() { const q = ($('q')?.value || '').toLowerCase(), fs = +($('fs')?.value || 0), out = [];
   for (const id of ORD) { if (out.length >= 60) break; const r = L[id - 1]; if (fs && r[2] !== fs) continue; if (q && !(r[0].toLowerCase().includes(q) || r[1].toLowerCase().includes(q))) continue; out.push(id); }
   const day = st.day?.ids || [];
